@@ -14,23 +14,29 @@ const ACTIONS = [
   {},
   { jump: true },
   { left: true },
+  { left: true, jump: true },
 ];
 
 function clone(world) {
+  const copy = (list) => list.map((item) => ({ ...item }));
   return {
     ...world,
-    tiles: world.tiles.map((row) => row.slice()),
+    tiles: world.tiles.slice(), // le righe vengono copiate dal gioco solo se cambiano
     player: { ...world.player },
-    enemies: world.enemies.map((e) => ({ ...e })),
-    coins: world.coins.map((c) => ({ ...c })),
-    pickups: world.pickups.map((g) => ({ ...g })),
-    drops: world.drops.map((d) => ({ ...d })),
+    animals: copy(world.animals),
+    platforms: copy(world.platforms),
+    coins: copy(world.coins),
+    pickups: copy(world.pickups),
+    hearts: copy(world.hearts),
+    drops: copy(world.drops),
+    crumbling: copy(world.crumbling),
     events: [],
   };
 }
 
 function key(world) {
   const p = world.player;
+  const periodic = world.platforms.length > 0 || world.wind;
   return [
     Math.round(p.x * 3),
     Math.round(p.y * 3),
@@ -39,8 +45,9 @@ function key(world) {
     p.onGround ? 1 : 0,
     p.prevJump ? 1 : 0,
     p.ammo > 0 ? 1 : 0,
-    Math.round((world.flag.x - p.x) / 12 + world.time),
-    world.enemies.map((e) => (e.alive ? 1 : 0)).join(''),
+    p.riding ? 1 : 0,
+    periodic ? Math.floor(world.elapsed * 2.5) : Math.round((world.flag.x - p.x) / 12 + world.time),
+    world.animals.map((a) => (a.alive ? 1 : 0)).join(''),
   ].join(',');
 }
 
@@ -82,12 +89,12 @@ class Heap {
   }
 }
 
-function solve(def, { maxNodes = 150000 } = {}) {
+function solve(def, { maxNodes = 120000 } = {}) {
   const start = SR.createWorld(def);
   const open = new Heap();
   const seen = new Set();
-  let furthest = start.player.x;
-  open.push({ world: start, path: [] }, 0);
+  let furthest = { x: start.player.x, y: start.player.y };
+  open.push({ world: start, path: null }, 0);
 
   for (let n = 0; n < maxNodes && open.size; n++) {
     const node = open.pop();
@@ -97,13 +104,17 @@ function solve(def, { maxNodes = 150000 } = {}) {
         SR.stepWorld(world, action, SR.config.step);
       }
       if (world.status === 'dead') continue;
-      const path = [...node.path, action];
-      if (world.status === 'won') return { solved: true, world, path };
+      const path = { action, previous: node.path };
+      if (world.status === 'won') {
+        const actions = [];
+        for (let step = path; step; step = step.previous) actions.push(step.action);
+        return { solved: true, world, path: actions.reverse() };
+      }
       const k = key(world);
       if (seen.has(k)) continue;
       seen.add(k);
-      furthest = Math.max(furthest, world.player.x);
-      open.push({ world, path }, world.player.x + world.time * 3);
+      if (world.player.x > furthest.x) furthest = { x: world.player.x, y: world.player.y };
+      open.push({ world, path }, world.player.x + world.time * 2);
     }
   }
   return { solved: false, furthest, explored: seen.size };

@@ -21,7 +21,7 @@
   }
 
   const portrait = globalThis.matchMedia('(orientation: portrait) and (pointer: coarse)');
-  const deathReasons = { enemy: 'Preso!', pit: 'Caduto!', time: 'Tempo scaduto!' };
+  const deathReasons = { enemy: 'Preso!', pit: 'Caduto!', time: 'Tempo scaduto!', hazard: 'Ahi, che punte!' };
 
   let data = SR.storage.load();
   let state = 'menu';
@@ -38,33 +38,37 @@
   });
 
   function loadLevel(index) {
-    world = SR.createWorld(SR.levels[index]);
-    renderer.loadLevel(world, SR.levels[index]);
+    const level = SR.levels[index];
+    world = SR.createWorld(level);
+    if (run.hearts.includes(level.id)) world.hearts.forEach((heart) => (heart.taken = true));
+    renderer.loadLevel(world, level);
   }
 
   function showMenu() {
     state = 'menu';
-    loadLevel(0);
+    const latest = Math.min(data.unlocked, SR.levels.length) - 1;
+    run = SR.createRun(latest);
+    loadLevel(latest);
     ui.setHudVisible(false);
     ui.showBanner('');
     ui.show({
       title: 'Super Rafa',
       menu: true,
       blocks: [
-        'Raccogli le monetine e raggiungi la bandiera in 30 secondi. Occhio a lupi e aquile!',
+        'Raccogli le monetine e raggiungi la bandiera prima che scada il tempo!',
         ui.element('p', 'help keyboard-help', '← → muovi · Shift corri · Spazio salta · X spara · P pausa'),
         ui.element('p', 'help touch-help', '▲ salta · 💧 spara · » attiva o disattiva la corsa'),
       ],
       buttons: SR.levels.map((level, index) => {
         const locked = index >= data.unlocked;
         const record = data.records[level.id];
-        let detail = locked ? '🔒 Bloccato' : 'Da completare';
-        if (record) detail = `${ui.stars(record.stars)} · ${record.score} punti · ${record.time.toFixed(1)} s`;
+        let detail = locked ? '🔒' : `⏱️ ${level.time || SR.config.levelTime} s`;
+        if (record) detail = `${ui.stars(record.stars)} ${record.time.toFixed(1)} s`;
         return {
           label: `${index + 1}. ${level.name}`,
           detail,
           disabled: locked,
-          primary: index === Math.min(data.unlocked, SR.levels.length) - 1,
+          primary: index === latest,
           action: () => startRun(index),
         };
       }),
@@ -77,15 +81,16 @@
   }
 
   function startLevel(index) {
+    const level = SR.levels[index];
     run.levelIndex = index;
     loadLevel(index);
     input.releaseAll();
     accumulator = 0;
-    timer = 1.5;
+    timer = level.hint ? 2.4 : 1.5;
     state = 'ready';
     ui.hide();
     ui.setHudVisible(true);
-    ui.showBanner(`${index + 1}. ${SR.levels[index].name} – Pronti…`);
+    ui.showBanner(`${index + 1}. ${level.name} – ${world.time} secondi`, 0, level.hint);
   }
 
   function togglePause() {
@@ -126,13 +131,14 @@
     data = SR.storage.mergeResult(data, level.id, index, result);
     SR.storage.save(data);
     const last = index === SR.levels.length - 1;
+    const total = world.coinsTotal;
 
     setTimeout(() => {
       ui.show({
         title: last ? 'Hai vinto!' : 'Livello completato!',
         blocks: [
           ui.element('p', 'stars', ui.stars(result.stars)),
-          `Monete ${result.coins}/${world.coinsTotal} · Tempo ${result.time.toFixed(1)} s · Punti ${result.score}`,
+          `Monete ${result.coins}/${total} · Tempo ${result.time.toFixed(1)} s · Punti ${result.score}`,
         ],
         buttons: [
           ...(last ? [] : [{ label: 'Livello successivo', primary: true, action: () => startLevel(index + 1) }]),
@@ -172,6 +178,10 @@
         input.consume();
         events.push(...world.events);
         accumulator -= SR.config.step;
+      }
+      if (events.some((e) => e.type === 'heart')) {
+        SR.gainLife(run, world.id);
+        ui.showBanner('Vita extra!', 1);
       }
       if (world.status === 'won') finishLevel();
       else if (world.status === 'dead') {

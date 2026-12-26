@@ -29,6 +29,7 @@
     // blocks: stringhe (paragrafi) o nodi; buttons: { label, action, primary, disabled, detail }
     function show({ title, blocks = [], buttons = [], menu = false }) {
       clearTimeout(focusTimer);
+      panel.classList.toggle('menu', menu);
       panel.replaceChildren(element('h1', menu ? 'logo' : '', title));
       for (const block of blocks) panel.append(typeof block === 'string' ? element('p', '', block) : block);
 
@@ -55,9 +56,10 @@
       screen.hidden = true;
     }
 
-    function showBanner(text, seconds) {
+    function showBanner(text, seconds, hint) {
       clearTimeout(bannerTimer);
       banner.textContent = text;
+      if (hint) banner.append(element('small', '', hint));
       banner.hidden = !text;
       if (text && seconds) bannerTimer = setTimeout(() => (banner.hidden = true), seconds * 1000);
     }

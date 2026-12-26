@@ -1,46 +1,15 @@
 (function (SR) {
   'use strict';
 
-  const { config, physics } = SR;
+  const { config, physics, animals: zoo } = SR;
 
   function createWorld(def) {
     const level = SR.parseLevel(def);
     const P = config.player;
-    const enemies = [
-      ...level.wolves.map((w) => ({
-        type: 'wolf',
-        x: w.x,
-        y: w.y,
-        vx: 0,
-        vy: 0,
-        w: config.wolf.width,
-        h: config.wolf.height,
-        dir: -1,
-        speed: def.wolfSpeed || config.wolf.speed,
-        onGround: false,
-        active: false,
-        alive: true,
-      })),
-      ...level.eagles.map((e) => ({
-        type: 'eagle',
-        x: e.x,
-        y: e.y,
-        w: config.eagle.width,
-        h: config.eagle.height,
-        dir: -1,
-        homeX: e.x,
-        homeY: e.y,
-        vx: 0,
-        vy: 0,
-        state: 'patrol',
-        phase: 0,
-        timer: 0,
-        cooldown: 0,
-        alive: true,
-      })),
-    ];
+    const M = config.movingPlatform;
 
     return {
+      id: def.id,
       width: level.width,
       height: level.height,
       tiles: level.tiles,
@@ -53,17 +22,37 @@
         h: P.height,
         facing: 1,
         onGround: true,
+        surface: null,
+        riding: null,
+        launched: false,
         coyote: 0,
         buffer: 0,
         prevJump: false,
         ammo: 0,
         shootCooldown: 0,
       },
-      enemies,
+      animals: level.animals.map((spawn) => zoo.createAnimal(spawn, def)),
+      platforms: level.platforms.map((p) => ({
+        axis: p.axis,
+        homeX: p.x,
+        homeY: p.y + 0.7,
+        x: p.x,
+        y: p.y + 0.7,
+        w: M.width,
+        h: 0.3,
+        dx: 0,
+        dy: 0,
+      })),
       coins: level.coins.map((c) => ({ x: c.x, y: c.y, taken: false })),
       pickups: level.guns.map((g) => ({ x: g.x, y: g.y, w: 0.8, h: 0.9, taken: false })),
+      hearts: level.hearts.map((h) => ({ x: h.x, y: h.y, w: 0.8, h: 0.9, taken: false })),
       drops: [],
+      crumbling: [],
       flag: level.flag,
+      gravityScale: def.gravityScale || 1,
+      wind: def.wind || null,
+      windNow: 0,
+      elapsed: 0,
       time: def.time || config.levelTime,
       status: 'playing',
       deathCause: null,
@@ -74,15 +63,21 @@
     };
   }
 
-  function emit(world, type, data) {
-    world.events.push({ type, ...data });
+  function emitter(world) {
+    return (type, data) => world.events.push({ type, ...data });
+  }
+
+  // La riga viene copiata prima di modificarla, così una copia del mondo può condividere le altre
+  function setTile(world, x, y, tile) {
+    world.tiles[y] = world.tiles[y].slice();
+    world.tiles[y][x] = tile;
   }
 
   function die(world, cause) {
     if (world.status !== 'playing') return;
     world.status = 'dead';
     world.deathCause = cause;
-    emit(world, 'death', { cause });
+    emitter(world)('death', { cause });
   }
 
   function collectCoin(world) {
@@ -90,20 +85,50 @@
     world.score += config.score.coin;
   }
 
-  function killEnemy(world, enemy, points) {
-    enemy.alive = false;
+  function defeat(world, animal, points) {
+    animal.alive = false;
     world.score += points;
-    emit(world, 'enemyDown', { x: enemy.x, y: enemy.y + enemy.h / 2, enemy: enemy.type });
+    emitter(world)('enemyDown', { x: animal.x, y: animal.y + animal.h / 2, enemy: animal.type });
+  }
+
+  function updatePlatforms(world) {
+    const M = config.movingPlatform;
+    const angle = (world.elapsed / M.period) * Math.PI * 2;
+    for (const platform of world.platforms) {
+      const x = platform.axis === 'x' ? platform.homeX + Math.sin(angle) * M.rangeX : platform.homeX;
+      const y = platform.axis === 'y' ? platform.homeY + ((1 - Math.cos(angle)) / 2) * M.rangeY : platform.homeY;
+      platform.dx = x - platform.x;
+      platform.dy = y - platform.y;
+      platform.x = x;
+      platform.y = y;
+    }
+  }
+
+  function carrier(world, riding) {
+    return riding && world[riding.list][riding.index];
+  }
+
+  // Chi sta sopra una piattaforma o una mucca si muove con lei
+  function carryPlayer(world) {
+    const p = world.player;
+    const c = carrier(world, p.riding);
+    if (!c || c.alive === false) return;
+    physics.moveX(world, p, c.dx);
+    p.y = c.y + c.h;
   }
 
   function updatePlayer(world, input, dt) {
     const P = config.player;
     const p = world.player;
+    const emit = emitter(world);
+    const inMud = p.surface === 'm';
+    const onIce = p.onGround && p.surface === 'i';
 
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    const target = dir * (input.run ? P.runSpeed : P.walkSpeed);
-    const accel = dir === 0 ? P.friction : p.onGround ? P.groundAccel : P.airAccel;
-    const delta = target - p.vx;
+    const max = (input.run ? P.runSpeed : P.walkSpeed) * (inMud && p.onGround ? config.mud.speed : 1);
+    let accel = dir === 0 ? P.friction : p.onGround ? P.groundAccel : P.airAccel;
+    if (onIce) accel = dir === 0 ? config.ice.friction : config.ice.accel;
+    const delta = dir * max - p.vx;
     p.vx += Math.sign(delta) * Math.min(Math.abs(delta), accel * dt);
     if (dir) p.facing = dir;
 
@@ -111,31 +136,46 @@
     p.prevJump = !!input.jump;
     p.buffer = jumpPressed ? P.jumpBuffer : Math.max(0, p.buffer - dt);
     p.coyote = p.onGround ? P.coyoteTime : Math.max(0, p.coyote - dt);
+    p.jumped = false;
 
     if (p.buffer > 0 && p.coyote > 0) {
-      p.vy = Math.abs(p.vx) > P.walkSpeed + 1 ? P.runJumpVelocity : P.jumpVelocity;
+      const base = Math.abs(p.vx) > P.walkSpeed + 1 ? P.runJumpVelocity : P.jumpVelocity;
+      p.vy = base * (inMud ? config.mud.jump : 1);
       p.buffer = 0;
       p.coyote = 0;
-      emit(world, 'jump', {});
+      p.riding = null;
+      p.jumped = true;
+      emit('jump');
     }
 
-    const gravity = P.gravity * (p.vy > 0 && !input.jump ? P.shortJumpGravity : 1);
-    p.vy = Math.max(p.vy - gravity * dt, -P.maxFall);
+    // Lasciando il tasto il salto si accorcia, ma non il rimbalzo sulle pecore
+    if (p.vy <= 0) p.launched = false;
+    const cut = p.vy > 0 && !input.jump && !p.launched ? P.shortJumpGravity : 1;
+    p.vy = Math.max(p.vy - P.gravity * world.gravityScale * cut * dt, -P.maxFall);
 
     if (physics.moveX(world, p, p.vx * dt)) p.vx = 0;
+    if (world.wind) {
+      const gusting = world.elapsed % world.wind.period < world.wind.gust;
+      world.windNow = gusting ? world.wind.speed : 0;
+      physics.moveX(world, p, world.windNow * (p.onGround ? 0.4 : 1) * dt);
+    }
+
     const prevBottom = p.y;
     const hit = physics.moveY(world, p, p.vy * dt);
     p.onGround = hit.floor;
-    if (hit.floor) p.vy = 0;
+    if (hit.floor) {
+      p.vy = 0;
+      p.surface = surfaceUnder(world);
+    }
     if (hit.ceil) {
       p.vy = 0;
       const { x, y } = hit.ceil;
       if (world.tiles[y][x] === '?') {
-        world.tiles[y][x] = 'U';
+        setTile(world, x, y, 'U');
         collectCoin(world);
-        emit(world, 'blockCoin', { x, y });
+        emit('blockCoin', { x, y });
       } else {
-        emit(world, 'bump', { x, y });
+        emit('bump', { x, y });
       }
     }
 
@@ -152,127 +192,146 @@
         vy: 0,
         life: config.water.life,
       });
-      emit(world, 'shoot', {});
+      emit('shoot');
     }
 
     return prevBottom;
   }
 
-  function updateWolf(world, wolf, dt) {
-    if (!wolf.active) {
-      if (wolf.x - world.player.x > config.wolf.activationRange) return;
-      wolf.active = true;
-    }
-    wolf.vy = Math.max(wolf.vy - config.player.gravity * dt, -config.player.maxFall);
-    const hit = physics.moveY(world, wolf, wolf.vy * dt);
-    wolf.onGround = hit.floor;
-    if (hit.floor) wolf.vy = 0;
-
-    if (wolf.onGround) {
-      const ahead = wolf.x + wolf.dir * (wolf.w / 2 + 0.05);
-      if (!physics.isSupport(world, Math.floor(ahead), Math.floor(wolf.y - 0.1))) wolf.dir = -wolf.dir;
-    }
-    wolf.vx = wolf.dir * wolf.speed;
-    if (physics.moveX(world, wolf, wolf.vx * dt)) wolf.dir = -wolf.dir;
-    if (wolf.y < -3) wolf.alive = false;
+  function columnsUnder(body) {
+    const x0 = Math.floor(body.x - body.w / 2 + 1e-4);
+    const x1 = Math.floor(body.x + body.w / 2 - 1e-4);
+    return x0 === x1 ? [x0] : [x0, x1];
   }
 
-  function flyTowards(eagle, x, y, speed, dt) {
-    const dx = x - eagle.x;
-    const dy = y - eagle.y;
-    const dist = Math.hypot(dx, dy);
-    const step = speed * dt;
-    if (dist <= step) {
-      eagle.x = x;
-      eagle.y = y;
-      return true;
-    }
-    eagle.x += (dx / dist) * step;
-    eagle.y += (dy / dist) * step;
-    eagle.dir = dx >= 0 ? 1 : -1;
-    return false;
-  }
-
-  // Volo a onda, avvertimento, picchiata sul punto in cui si trovava Rafa, ritorno
-  function updateEagle(world, eagle, dt) {
-    const E = config.eagle;
+  function surfaceUnder(world) {
     const p = world.player;
+    const ty = Math.floor(p.y - 0.5);
+    const center = physics.tileAt(world, Math.floor(p.x), ty);
+    if (center !== '.') return center;
+    return columnsUnder(p).map((tx) => physics.tileAt(world, tx, ty)).find((t) => t !== '.') || null;
+  }
 
-    if (eagle.state === 'patrol') {
-      eagle.phase += dt;
-      const x = eagle.homeX + Math.sin(eagle.phase * 1.4) * E.patrolRange;
-      eagle.dir = x >= eagle.x ? 1 : -1;
-      eagle.x = x;
-      eagle.y = eagle.homeY + Math.sin(eagle.phase * 3) * 0.25;
-      eagle.cooldown = Math.max(0, eagle.cooldown - dt);
-      if (eagle.cooldown === 0 && Math.abs(p.x - eagle.x) < E.sightRange && p.y < eagle.y - 1) {
-        eagle.state = 'warn';
-        eagle.timer = E.warnTime;
-        emit(world, 'screech', { x: eagle.x, y: eagle.y });
+  // Appoggio su piattaforme mobili e mucche (che dai lati non si attraversano)
+  function resolveCarriers(world, prevBottom) {
+    const p = world.player;
+    let riding = null;
+    const check = (list, body, index) => {
+      if (Math.abs(p.x - body.x) * 2 >= p.w + body.w) return;
+      const top = body.y + body.h;
+      if (p.vy <= 0 && p.y <= top && prevBottom >= top - body.dy - 0.1) {
+        p.y = top;
+        p.vy = 0;
+        p.onGround = true;
+        p.surface = null;
+        riding = { list, index };
+      } else if (list === 'animals' && physics.overlaps(p, body)) {
+        const side = p.x < body.x ? -1 : 1;
+        physics.moveX(world, p, body.x + (side * (p.w + body.w)) / 2 - p.x);
+        p.vx = 0;
+        body.dir = -side;
       }
-    } else if (eagle.state === 'warn') {
-      eagle.dir = p.x >= eagle.x ? 1 : -1;
-      eagle.timer -= dt;
-      if (eagle.timer <= 0) {
-        eagle.state = 'dive';
-        eagle.targetX = p.x;
-        eagle.targetY = p.y + 0.4;
+    };
+    world.platforms.forEach((platform, i) => check('platforms', platform, i));
+    world.animals.forEach((a, i) => a.alive && zoo.kinds[a.type].solid && check('animals', a, i));
+    p.riding = riding;
+  }
+
+  // Le assi fragili cadono poco dopo che Rafa ci ha messo piede
+  function updateCrumbling(world, dt) {
+    const p = world.player;
+    if (p.onGround && !p.riding) {
+      const ty = Math.floor(p.y - 0.5);
+      for (const tx of columnsUnder(p)) {
+        if (physics.tileAt(world, tx, ty) !== 'C' || world.crumbling.some((c) => c.x === tx && c.y === ty)) continue;
+        world.crumbling.push({ x: tx, y: ty, timer: config.crumbleDelay });
+        emitter(world)('crumble', { x: tx, y: ty });
       }
-    } else if (eagle.state === 'dive') {
-      if (flyTowards(eagle, eagle.targetX, eagle.targetY, E.diveSpeed, dt)) eagle.state = 'return';
-    } else if (flyTowards(eagle, eagle.homeX, eagle.homeY, E.returnSpeed, dt)) {
-      eagle.state = 'patrol';
-      eagle.phase = 0;
-      eagle.cooldown = E.cooldown;
     }
+    world.crumbling = world.crumbling.filter((block) => {
+      if (world.tiles[block.y][block.x] !== 'C') return false;
+      block.timer -= dt;
+      if (block.timer > 0) return true;
+      setTile(world, block.x, block.y, '.');
+      emitter(world)('collapse', { x: block.x, y: block.y });
+      return false;
+    });
   }
 
   function updateDrops(world, dt) {
+    const emit = emitter(world);
     for (const d of world.drops) {
-      d.vy -= config.water.gravity * dt;
+      d.vy -= config.water.gravity * world.gravityScale * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.life -= dt;
-      const enemy = world.enemies.find((e) => e.alive && physics.overlaps(d, e));
-      if (enemy) {
+      const animal = world.animals.find((a) => a.alive && physics.overlaps(d, a));
+      if (animal) {
         d.life = 0;
-        emit(world, 'splash', { x: d.x, y: d.y });
-        killEnemy(world, enemy, config.score.splashKill);
+        emit('splash', { x: d.x, y: d.y });
+        const kind = zoo.kinds[animal.type];
+        if (kind.washable) defeat(world, animal, config.score.splashKill);
+        else kind.onWater(world, animal, d, emit);
       } else if (physics.isSolid(world, Math.floor(d.x), Math.floor(d.y + d.h / 2))) {
         d.life = 0;
-        emit(world, 'splash', { x: d.x, y: d.y });
+        emit('splash', { x: d.x, y: d.y });
       }
     }
     world.drops = world.drops.filter((d) => d.life > 0);
   }
 
-  function resolveContacts(world, input, prevBottom) {
+  function collectItems(world) {
     const p = world.player;
-
+    const emit = emitter(world);
     for (const coin of world.coins) {
       if (!coin.taken && Math.abs(coin.x - p.x) < p.w / 2 + 0.3 && coin.y > p.y - 0.3 && coin.y < p.y + p.h + 0.3) {
         coin.taken = true;
         collectCoin(world);
-        emit(world, 'coin', { x: coin.x, y: coin.y });
+        emit('coin', { x: coin.x, y: coin.y });
       }
     }
-
     for (const gun of world.pickups) {
       if (!gun.taken && physics.overlaps(p, gun)) {
         gun.taken = true;
         p.ammo = config.water.ammo;
-        emit(world, 'gun', { x: gun.x, y: gun.y });
+        emit('gun', { x: gun.x, y: gun.y });
       }
     }
+    for (const heart of world.hearts) {
+      if (!heart.taken && physics.overlaps(p, heart)) {
+        heart.taken = true;
+        emit('heart', { x: heart.x, y: heart.y });
+      }
+    }
+  }
 
-    for (const enemy of world.enemies) {
-      if (!enemy.alive) continue;
-      // Area di contatto leggermente ridotta, per non punire gli sfioramenti
-      const hitbox = { x: enemy.x, y: enemy.y, w: enemy.w - 0.2, h: enemy.h - 0.1 };
+  function touchesHazard(world) {
+    const p = world.player;
+    for (const tx of [Math.floor(p.x - 0.2), Math.floor(p.x + 0.2)]) {
+      for (let ty = Math.floor(p.y + 0.05); ty <= Math.floor(p.y + p.h - 0.2); ty++) {
+        if (physics.isHazard(world, tx, ty) && p.y < ty + 0.65) return true;
+      }
+    }
+    return false;
+  }
+
+  function resolveContacts(world, input, prevBottom) {
+    const p = world.player;
+    const emit = emitter(world);
+
+    for (const animal of world.animals) {
+      const kind = zoo.kinds[animal.type];
+      if (!animal.alive || kind.solid) continue;
+      // Area di contatto ridotta per i pericoli (niente sfioramenti punitivi), generosa per le pecore
+      const margin = kind.hostile ? -0.2 : 0.3;
+      const hitbox = { x: animal.x, y: animal.y, w: animal.w + margin, h: animal.h - 0.1 };
       if (!physics.overlaps(p, hitbox)) continue;
-      const stomp = enemy.type === 'wolf' && p.vy < 0 && prevBottom >= enemy.y + enemy.h * 0.6;
-      if (stomp) {
-        killEnemy(world, enemy, config.score.stomp);
+      const fromAbove = p.vy < 0 && prevBottom >= animal.y + animal.h * (kind.hostile ? 0.6 : 0.25);
+      if (!kind.hostile) {
+        // Si rimbalza cadendoci sopra, oppure saltando quando le si è accanto
+        if (fromAbove || p.jumped) kind.bounce(world, animal, input, emit);
+      } else if (kind.stompable && fromAbove) {
+        defeat(world, animal, config.score.stomp);
         p.vy = input.jump ? config.player.stompBounceHeld : config.player.stompBounce;
         p.onGround = false;
       } else {
@@ -280,12 +339,13 @@
       }
     }
 
+    if (touchesHazard(world)) die(world, 'hazard');
     if (p.y < -2) die(world, 'pit');
 
     if (world.status === 'playing' && p.x >= world.flag.x - 0.2) {
       world.status = 'won';
       world.score += Math.ceil(world.time) * config.score.secondLeft;
-      emit(world, 'win', {});
+      emit('win');
     }
   }
 
@@ -295,13 +355,18 @@
     if (world.status !== 'playing') return world;
 
     world.time = Math.max(0, world.time - dt);
-    const prevBottom = updatePlayer(world, input, dt);
-    for (const enemy of world.enemies) {
-      if (!enemy.alive) continue;
-      if (enemy.type === 'wolf') updateWolf(world, enemy, dt);
-      else updateEagle(world, enemy, dt);
+    world.elapsed += dt;
+    updatePlatforms(world);
+    const emit = emitter(world);
+    for (const animal of world.animals) {
+      if (animal.alive) zoo.updateAnimal(world, animal, dt, emit);
     }
+    carryPlayer(world);
+    const prevBottom = updatePlayer(world, input, dt);
+    resolveCarriers(world, prevBottom);
+    updateCrumbling(world, dt);
     updateDrops(world, dt);
+    collectItems(world);
     resolveContacts(world, input, prevBottom);
     if (world.time <= 0) die(world, 'time');
     return world;
@@ -313,7 +378,7 @@
   }
 
   function createRun(levelIndex) {
-    return { levelIndex, lives: config.lives };
+    return { levelIndex, lives: config.lives, hearts: [] };
   }
 
   // true se restano vite e il livello va ripetuto
@@ -322,9 +387,17 @@
     return run.lives > 0;
   }
 
+  // Il cuore di un livello vale una sola volta per partita
+  function gainLife(run, levelId) {
+    if (run.hearts.includes(levelId)) return;
+    run.hearts.push(levelId);
+    run.lives = Math.min(config.maxLives, run.lives + 1);
+  }
+
   SR.createWorld = createWorld;
   SR.stepWorld = stepWorld;
   SR.starsFor = starsFor;
   SR.createRun = createRun;
   SR.loseLife = loseLife;
+  SR.gainLife = gainLife;
 })(globalThis.SR);

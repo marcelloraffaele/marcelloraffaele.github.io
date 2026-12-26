@@ -1,9 +1,11 @@
 (function (SR) {
   'use strict';
 
-  const SOLID = new Set(['#', 'B', '?']);
-  const ENTITIES = new Set(['P', 'F', 'W', 'E', 'G', 'o']);
-  const KNOWN = new Set([...SOLID, ...ENTITIES, '-', '.', ' ']);
+  // Caratteri che restano nella griglia; 'X' è un ostacolo che ferisce ma non blocca
+  const TILES = new Set(['#', 'B', '?', '-', 'i', 'm', 'C', 'X']);
+  const ANIMALS = { W: 'wolf', E: 'eagle', K: 'cat', O: 'piglet', S: 'sheep', V: 'cow' };
+  const PLATFORMS = { '>': 'x', '^': 'y' };
+  const ITEMS = new Set(['P', 'F', 'G', 'o', 'H', '.', ' ']);
 
   // Unisce i segmenti in orizzontale: ogni segmento è un elenco di righe (la prima è la più alta)
   function joinSegments(segments) {
@@ -33,9 +35,10 @@
       start: null,
       flag: null,
       coins: [],
-      wolves: [],
-      eagles: [],
+      animals: [],
+      platforms: [],
       guns: [],
+      hearts: [],
     };
 
     for (let y = 0; y < height; y++) level.tiles.push(new Array(width).fill('.'));
@@ -44,14 +47,16 @@
       const y = height - 1 - rowIndex;
       for (let x = 0; x < width; x++) {
         const c = row[x];
-        if (!KNOWN.has(c)) throw new Error(`Carattere sconosciuto "${c}" in ${def.id} (${x},${rowIndex})`);
-        if (SOLID.has(c) || c === '-') level.tiles[y][x] = c;
-        else if (c === 'P') level.start = { x: x + 0.5, y };
-        else if (c === 'F') level.flag = { x: x + 0.5, y };
+        const at = { x: x + 0.5, y };
+        if (TILES.has(c)) level.tiles[y][x] = c;
+        else if (ANIMALS[c]) level.animals.push({ type: ANIMALS[c], ...at });
+        else if (PLATFORMS[c]) level.platforms.push({ axis: PLATFORMS[c], ...at });
+        else if (!ITEMS.has(c)) throw new Error(`Carattere sconosciuto "${c}" in ${def.id} (${x},${rowIndex})`);
+        else if (c === 'P') level.start = at;
+        else if (c === 'F') level.flag = at;
         else if (c === 'o') level.coins.push({ x: x + 0.5, y: y + 0.5 });
-        else if (c === 'W') level.wolves.push({ x: x + 0.5, y });
-        else if (c === 'E') level.eagles.push({ x: x + 0.5, y });
-        else if (c === 'G') level.guns.push({ x: x + 0.5, y });
+        else if (c === 'G') level.guns.push(at);
+        else if (c === 'H') level.hearts.push(at);
       }
     });
 

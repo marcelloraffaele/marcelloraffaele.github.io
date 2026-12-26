@@ -2,6 +2,7 @@ SR.levels.push({
   id: 'montagne',
   name: 'Le Montagne',
   theme: 'mountain',
+  time: 35,
   wolfSpeed: 2.8,
   segments: [
     [

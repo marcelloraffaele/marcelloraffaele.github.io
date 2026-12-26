@@ -2,6 +2,7 @@
   'use strict';
 
   const EPS = 1e-4;
+  const SOLID = new Set(['#', 'B', '?', 'U', 'i', 'm', 'C']);
 
   function tileAt(world, tx, ty) {
     if (ty < 0 || ty >= world.height) return '.';
@@ -11,12 +12,15 @@
   }
 
   function isSolid(world, tx, ty) {
-    const t = tileAt(world, tx, ty);
-    return t === '#' || t === 'B' || t === '?' || t === 'U';
+    return SOLID.has(tileAt(world, tx, ty));
   }
 
   function isSupport(world, tx, ty) {
     return isSolid(world, tx, ty) || tileAt(world, tx, ty) === '-';
+  }
+
+  function isHazard(world, tx, ty) {
+    return tileAt(world, tx, ty) === 'X';
   }
 
   // I corpi hanno x al centro e y alla base
@@ -80,5 +84,5 @@
     return result;
   }
 
-  SR.physics = { tileAt, isSolid, isSupport, overlaps, moveX, moveY };
+  SR.physics = { tileAt, isSolid, isSupport, isHazard, overlaps, moveX, moveY };
 })(globalThis.SR);

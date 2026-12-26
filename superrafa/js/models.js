@@ -185,6 +185,171 @@
       return { root, cloth };
     }
 
-    return { geo, mat, box, sphere, cylinder, cone, add, rafa, wolf, eagle, coin, gun, flag };
+    // Per i quattrozampe: coppie di zampe in diagonale
+    function fourLegs(root, material, hoof, { x, front, back, y, size, length }) {
+      const legs = [];
+      for (const z of [front, back]) {
+        for (const side of [-x, x]) {
+          const leg = pivot(root, side, y, z);
+          add(leg, box(size, length, size), material, 0, -length / 2, 0);
+          add(leg, box(size * 1.15, 0.07, size * 1.3), hoof, 0, -y + 0.035, 0.02);
+          legs.push(leg);
+        }
+      }
+      return legs;
+    }
+
+    function cat() {
+      const root = new THREE.Group();
+      const body = pivot(root, 0, 0);
+      const fur = mat(0xf08a24);
+      const stripe = mat(0xa8500f);
+      const white = mat(0xfff4e6);
+      const eye = mat(0x9dff3a, { emissive: 0x3f8f00 });
+
+      add(body, box(0.28, 0.26, 0.52), fur, 0, 0.3, -0.04);
+      for (const z of [-0.18, -0.02, 0.14]) add(body, box(0.29, 0.06, 0.06), stripe, 0, 0.42, z);
+      const head = pivot(body, 0, 0.5, 0.27);
+      add(head, sphere(0.17), fur);
+      add(head, sphere(0.07), white, 0, -0.05, 0.14);
+      add(head, sphere(0.025), mat(0xff6f91), 0, -0.02, 0.21);
+      for (const side of [-1, 1]) {
+        add(head, cone(0.065, 0.14, 4), fur, side * 0.1, 0.18, 0);
+        add(head, sphere(0.035), eye, side * 0.07, 0.03, 0.145);
+        add(head, box(0.14, 0.008, 0.008), white, side * 0.13, -0.05, 0.17);
+      }
+      const tail = pivot(body, 0, 0.4, -0.3);
+      add(tail, cylinder(0.045, 0.045, 0.42), fur, 0, 0.2, -0.06).rotation.x = -0.35;
+      add(tail, sphere(0.055), white, 0, 0.4, -0.13);
+      const legs = fourLegs(body, fur, white, { x: 0.09, front: 0.16, back: -0.24, y: 0.2, size: 0.08, length: 0.18 });
+      return { root, body, head, tail, legs };
+    }
+
+    function piglet() {
+      const root = new THREE.Group();
+      const pink = mat(0xffa3b8);
+      const rose = mat(0xf0708f);
+      const dark = mat(0x3a1f24);
+
+      add(root, sphere(0.25), pink, 0, 0.34, -0.04).scale.set(1, 0.95, 1.35);
+      const head = pivot(root, 0, 0.4, 0.3);
+      add(head, sphere(0.19), pink);
+      add(head, cylinder(0.09, 0.09, 0.1, 16), rose, 0, -0.03, 0.19).rotation.x = Math.PI / 2;
+      for (const side of [-1, 1]) {
+        add(head, sphere(0.02), dark, side * 0.032, -0.03, 0.245);
+        add(head, sphere(0.028), dark, side * 0.085, 0.07, 0.155);
+        add(head, cone(0.07, 0.14, 4), rose, side * 0.12, 0.18, 0).rotation.z = -side * 0.45;
+      }
+      const tail = pivot(root, 0, 0.4, -0.38);
+      add(tail, geo('curl', () => new THREE.TorusGeometry(0.07, 0.022, 8, 16, Math.PI * 1.6)), rose, 0, 0.05, -0.03);
+      const legs = fourLegs(root, pink, rose, { x: 0.12, front: 0.14, back: -0.22, y: 0.18, size: 0.1, length: 0.16 });
+      return { root, head, tail, legs };
+    }
+
+    function sheep() {
+      const root = new THREE.Group();
+      const wool = mat(0xf7f4ee, { roughness: 1 });
+      const face = mat(0x2f2a2a);
+      const fleece = pivot(root, 0, 0.55);
+      const puffs = [
+        [0, 0, 0, 0.3],
+        [0, 0.08, 0.26, 0.23],
+        [0, 0.08, -0.28, 0.24],
+        [0.2, 0, 0.1, 0.22],
+        [-0.2, 0, 0.1, 0.22],
+        [0.2, 0, -0.18, 0.22],
+        [-0.2, 0, -0.18, 0.22],
+        [0, 0.17, -0.02, 0.22],
+      ];
+      for (const [x, y, z, r] of puffs) add(fleece, sphere(r), wool, x, y, z);
+
+      const head = pivot(root, 0, 0.68, 0.52);
+      add(head, sphere(0.17), face).scale.set(0.95, 1.1, 1);
+      add(head, sphere(0.11), wool, 0, 0.17, -0.02);
+      for (const side of [-1, 1]) {
+        add(head, sphere(0.042), mat(0xffffff), side * 0.07, 0.04, 0.14);
+        add(head, sphere(0.022), mat(0x111111), side * 0.07, 0.04, 0.178);
+        add(head, sphere(0.06), face, side * 0.2, 0.02, -0.02).scale.set(1.5, 0.6, 0.8);
+      }
+      const legs = fourLegs(root, face, face, { x: 0.17, front: 0.2, back: -0.26, y: 0.32, size: 0.1, length: 0.28 });
+      return { root, fleece, head, legs };
+    }
+
+    // Il dorso arriva a 1,1: è lì che si appoggiano i piedi di Rafa
+    function cow() {
+      const root = new THREE.Group();
+      const white = mat(0xf4f1ea);
+      const black = mat(0x1f1c1c);
+      const pink = mat(0xf2a0a8);
+      const horn = mat(0xe8d9a8);
+
+      add(root, box(0.66, 0.62, 1.15), white, 0, 0.79, -0.08);
+      for (const [x, y, z, w, h, d] of [
+        [0.33, 0.9, 0.12, 0.02, 0.3, 0.34],
+        [0.33, 0.68, -0.42, 0.02, 0.28, 0.26],
+        [-0.33, 0.82, -0.2, 0.02, 0.34, 0.4],
+        [0.05, 1.095, -0.36, 0.4, 0.02, 0.34],
+      ]) {
+        add(root, box(w, h, d), black, x, y, z);
+      }
+      add(root, sphere(0.16), pink, 0, 0.47, -0.3).scale.y = 0.7;
+
+      const head = pivot(root, 0, 0.98, 0.64);
+      add(head, box(0.42, 0.44, 0.34), white);
+      add(head, box(0.44, 0.2, 0.2), pink, 0, -0.14, 0.2);
+      add(head, box(0.18, 0.18, 0.02), black, 0.11, 0.08, 0.175);
+      for (const side of [-1, 1]) {
+        add(head, sphere(0.04), black, side * 0.11, 0.08, 0.19);
+        add(head, sphere(0.028), black, side * 0.1, -0.12, 0.31);
+        add(head, cone(0.05, 0.18), horn, side * 0.15, 0.27, -0.03).rotation.z = -side * 0.5;
+        add(head, box(0.18, 0.09, 0.06), white, side * 0.29, 0.1, -0.05);
+      }
+      const tail = pivot(root, 0, 0.98, -0.68);
+      add(tail, cylinder(0.025, 0.025, 0.5), white, 0, -0.24, -0.03);
+      add(tail, sphere(0.06), black, 0, -0.5, -0.03);
+      const legs = fourLegs(root, white, black, { x: 0.22, front: 0.3, back: -0.5, y: 0.5, size: 0.15, length: 0.46 });
+      return { root, head, tail, legs };
+    }
+
+    function heart() {
+      const g = new THREE.Group();
+      const red = mat(0xff2e55, { emissive: 0x8a0020, roughness: 0.3 });
+      add(g, sphere(0.19), red, -0.14, 0.1, 0);
+      add(g, sphere(0.19), red, 0.14, 0.1, 0);
+      add(g, cone(0.305, 0.38, 20), red, 0, -0.13, 0).rotation.x = Math.PI;
+      return g;
+    }
+
+    function cactus() {
+      const g = new THREE.Group();
+      const green = mat(0x2f8f46);
+      const spine = mat(0xfff0b0);
+      add(g, cylinder(0.17, 0.19, 0.8), green, 0, 0.4, 0);
+      add(g, sphere(0.17), green, 0, 0.8, 0);
+      for (const side of [-1, 1]) {
+        add(g, cylinder(0.09, 0.09, 0.22), green, side * 0.25, side > 0 ? 0.45 : 0.3, 0).rotation.z = Math.PI / 2;
+        add(g, cylinder(0.09, 0.09, 0.26), green, side * 0.34, side > 0 ? 0.58 : 0.43, 0);
+        for (const y of [0.2, 0.5, 0.75]) add(g, box(0.09, 0.02, 0.02), spine, side * 0.2, y, 0.08);
+      }
+      return g;
+    }
+
+    function spikes(color) {
+      const g = new THREE.Group();
+      const material = mat(color, { roughness: 0.2, emissive: color, emissiveIntensity: 0.15, flatShading: true });
+      for (const [x, h, z] of [
+        [-0.3, 0.55, 0.15],
+        [0, 0.75, -0.1],
+        [0.3, 0.6, 0.2],
+      ]) {
+        add(g, cone(0.17, h, 5), material, x, h / 2, z);
+      }
+      return g;
+    }
+
+    return {
+      geo, mat, box, sphere, cylinder, cone, add,
+      rafa, wolf, eagle, cat, piglet, sheep, cow, coin, gun, flag, heart, cactus, spikes,
+    };
   };
 })(globalThis.SR);

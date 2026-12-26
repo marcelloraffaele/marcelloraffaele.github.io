@@ -68,11 +68,18 @@ button {
   position: fixed;
   top: 28%;
   width: 100%;
+  padding: 0 12px;
   text-align: center;
   font-size: clamp(24px, 5vw, 52px);
   font-weight: bold;
   text-shadow: 0 3px 0 #1b2250, 0 0 12px #1b2250;
   pointer-events: none;
+}
+
+#banner small {
+  display: block;
+  margin-top: 8px;
+  font-size: max(15px, 0.45em);
 }
 
 #screen {
@@ -149,8 +156,20 @@ body.touch .touch-help {
   border-radius: 12px;
 }
 
+#panel .levels {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#panel.menu {
+  width: min(820px, 100%);
+}
+
 #panel .levels button {
-  flex: 1 1 200px;
+  padding: 8px 6px;
+  font-size: 15px;
+  line-height: 1.2;
 }
 
 #panel button.primary {
@@ -228,6 +247,12 @@ body.touch.in-game #touch {
   }
 }
 
+@media (max-width: 560px) {
+  #panel .levels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-height: 420px) {
   #panel p {
     margin: 4px 0;
@@ -237,5 +262,19 @@ body.touch.in-game #touch {
   #panel button {
     padding: 6px 14px;
     font-size: 16px;
+  }
+
+  #panel.menu h1.logo {
+    margin-bottom: 2px;
+    font-size: 28px;
+  }
+
+  #panel .levels {
+    margin-top: 8px;
+  }
+
+  #panel .levels button {
+    padding: 5px 3px;
+    font-size: 13px;
   }
 }
