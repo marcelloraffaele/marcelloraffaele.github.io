@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Super Rafa</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23f0b48a'/><circle cx='35' cy='48' r='7'/><circle cx='65' cy='48' r='7'/><path d='M32 68q18 16 36 0' stroke='black' stroke-width='6' fill='none'/></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" hidden>
+    <span title="Vite">❤️ <b id="lives"></b></span>
+    <span title="Monete">🪙 <b id="coins"></b></span>
+    <span title="Tempo">⏱️ <b id="time"></b></span>
+    <span title="Punti">⭐ <b id="score"></b></span>
+    <span title="Colpi d'acqua" id="ammoBox" hidden>💧 <b id="ammo"></b></span>
+    <button type="button" id="pauseButton" aria-label="Pausa" tabindex="-1">⏸</button>
+  </div>
+
+  <div id="banner" role="status" hidden></div>
+
+  <div id="touch">
+    <div class="pad">
+      <button type="button" data-key="left" aria-label="Sinistra">◀</button>
+      <button type="button" data-key="right" aria-label="Destra">▶</button>
+    </div>
+    <div class="pad actions">
+      <button type="button" data-key="run" aria-label="Corsa">»</button>
+      <button type="button" data-key="shoot" aria-label="Spara">💧</button>
+      <button type="button" data-key="jump" aria-label="Salta">▲</button>
+    </div>
+  </div>
+
+  <div id="screen"><div id="panel"></div></div>
+
+  <div id="rotate">📱↻<br>Ruota il telefono in orizzontale</div>
+
+  <noscript>Per giocare serve JavaScript.</noscript>
+
+  <script src="js/namespace.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/level-parser.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/storage.js"></script>
+  <!-- Per aggiungere un livello: nuovo file in js/levels/ e una riga qui, nell'ordine di gioco -->
+  <script src="js/levels/level1.js"></script>
+  <script src="js/levels/level2.js"></script>
+  <script src="js/models.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
